@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Completatore di parole: come ragiona un'IA</title>
+<style>
+:root{--fs:20px;--bg:#f2f6fa;--tx:#14202b;--ac:#0b5cad;--bd:#14202b;--card:#fff;--bar:#cfe0f3}
+:root[data-theme=dark]{--bg:#10161d;--tx:#f1f5f9;--ac:#8ec5ff;--bd:#f1f5f9;--card:#1a232d;--bar:#27415f}
+html{font-size:var(--fs)}
+body{margin:0;background:var(--bg);color:var(--tx);font:1rem/1.6 Verdana,Tahoma,sans-serif;letter-spacing:.02em}
+main{max-width:46rem;margin:0 auto;padding:1rem}
+header{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between}
+h1{font-size:1.3rem;margin:.2rem 0}h2{font-size:1.25rem;margin:.2rem 0}
+button{font:inherit;color:inherit;background:var(--card);border:2px solid var(--bd);border-radius:12px;min-height:48px;padding:.3rem .9rem;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,textarea:focus-visible,input:focus-visible,summary:focus-visible{outline:4px solid var(--ac);outline-offset:2px}
+button.on{background:var(--ac);color:var(--bg);font-weight:700}
+button.must{border:4px solid var(--ac);background:var(--ac);color:var(--bg);font-weight:700}
+#lv{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0}#lv button{min-width:3.4rem}
+.card{border:2px solid var(--bd);border-radius:12px;padding:.7rem 1rem;background:var(--card);margin:.6rem 0}
+#tk{list-style:none;padding:0;margin:.4rem 0}
+#tk li{padding:.25rem 0;opacity:.65}#tk li.now,#tk li.done{opacity:1}#tk li.now{font-weight:700}
+.tag{background:var(--ac);color:var(--bg);border-radius:8px;padding:0 .5rem;font-size:.8rem;margin-left:.4rem;white-space:nowrap}
+#bn{background:var(--ac);color:var(--bg);padding:.6rem .8rem;border-radius:10px;font-weight:700}
+.ctrl{display:flex;flex-wrap:wrap;gap:.6rem;margin:.6rem 0}
+textarea{width:100%;box-sizing:border-box;font:inherit;padding:.7rem;border:2px solid var(--bd);border-radius:12px;background:var(--card);color:var(--tx);min-height:5.5rem}
+textarea.must{border:4px solid var(--ac)}textarea:disabled{opacity:.5}
+.row{display:grid;grid-template-columns:7rem 1fr 3.4rem;align-items:center;gap:.6rem;width:100%;margin:.4rem 0;text-align:left}
+.row .w{overflow-wrap:anywhere}
+.bar{height:1.1rem;background:var(--bar);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.8rem}
+.col{border:2px solid var(--bd);border-radius:12px;padding:.6rem;background:var(--card)}.col .row{grid-template-columns:5rem 1fr 3rem}
+input[type=range]{width:100%;height:2rem;accent-color:var(--ac)}
+.ends{display:flex;justify-content:space-between}
+.pager{display:flex;justify-content:space-between;gap:.6rem;margin:1.2rem 0}
+small,#st{display:block;opacity:.9}#lg{padding-left:1.2rem}
+details{margin:.8rem 0}summary{cursor:pointer;min-height:48px;display:flex;align-items:center}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <h1>Completatore di parole</h1>
+ <div><button id="fm" aria-label="Testo più piccolo">A−</button> <button id="fp" aria-label="Testo più grande">A+</button> <button id="th" aria-label="Cambia tema chiaro o scuro">Tema</button></div>
+</header>
+<nav id="lv" aria-label="Livelli"></nav>
+<section class="card">
+ <h2 id="t"></h2><p id="d"></p><ol id="tk"></ol>
+ <div id="bn" role="status" hidden></div>
+</section>
+<div class="ctrl">
+ <button id="tr">Allena la rete</button>
+ <button id="ld">Scarica il modello</button>
+ <button id="gn"></button>
+ <button id="ex">Dammi un esempio</button>
+</div>
+<label for="txt"><b id="lb"></b></label>
+<textarea id="txt" spellcheck="false" autocomplete="off"></textarea>
+<small id="lk"></small><small id="nt" aria-live="polite"></small>
+<div id="out" aria-live="polite"></div>
+<small id="st" aria-live="polite"></small>
+<div id="sl" class="card" hidden>
+ <label><b>Creatività: <span id="tv"></span></b>
+  <div class="ends"><small>prudente</small><small>fantasiosa</small></div>
+  <input id="T" type="range" min=".2" max="2" step=".1" value="1"></label>
+ <small>Bassa: sceglie quasi sempre la parola più probabile e si ripete. Alta: prova anche parole meno probabili, a volte strane.</small>
+ <label><b>Idee: <span id="kv"></span></b>
+  <input id="K" type="range" min="3" max="8" step="1" value="5"></label>
+ <small>Quante parole candidate può scegliere (le barre qui sopra). Poche = sicuro. Tante = più varietà.</small>
+</div>
+<div id="rs2" hidden><b>Risultati (il testo sopra non cambia):</b><ul id="lg"></ul></div>
+<div class="pager"><button id="pv">← Indietro</button><button id="nx">Livello successivo →</button></div>
+<details>
+ <summary>Opzioni docente</summary>
+ <p>Testo di addestramento in italiano:</p>
+ <textarea id="corp" rows="6"></textarea>
+ <div class="ctrl"><button id="rb">Riaddestra</button><button id="ua">Sblocca tutti i livelli</button><button id="rs">Azzera progressi</button></div>
+</details>
+<small>Open source (MIT). Transformers.js (Apache-2.0) con il modello distilgpt2, scaricato da Hugging Face.</small>
+</main>
+<script>
+const CORP={
+it:`il professore spiega la lezione di informatica alla classe. la classe ascolta il professore e prende appunti sul quaderno. il computer è una macchina che esegue i programmi. il computer ha una memoria e un processore. il processore legge le istruzioni dalla memoria. lo studente scrive il programma e il computer esegue il programma. la rete collega il computer al server. il server risponde alla richiesta del browser. lo studente studia la lezione a casa e il professore controlla i compiti. la scuola è un luogo dove gli studenti imparano. l'intelligenza artificiale impara dai dati. l'intelligenza artificiale legge molti testi e prevede la parola successiva. il modello prevede la parola con la probabilità più alta. lo studente prova il programma e il professore corregge l'errore. il computer non capisce le parole ma calcola le probabilità. la lezione di oggi è molto interessante e la classe è attenta. domani la classe farà una verifica sulla rete e sui programmi. il telefono suggerisce la parola mentre lo studente scrive il messaggio. il telefono impara le parole che usi più spesso. la tastiera del telefono propone tre parole sopra le lettere. la musica accompagna lo studio e il professore ascolta la musica con la classe. lo studente racconta una storia al professore e la storia è lunga. il gatto dorme sul computer e il computer è caldo. la mattina lo studente prende il treno e legge un libro sul treno. il libro parla di una macchina che impara a scrivere. la macchina scrive una storia e la storia parla di un robot. il robot cerca un amico e trova un gatto. il gatto guarda il robot e il robot guarda il gatto.`,
+en:`the teacher explains the lesson to the class. the class listens to the teacher and takes notes in a notebook. the computer is a machine that runs programs. the computer has a memory and a processor. the processor reads the instructions from the memory. the student writes a program and the computer runs the program. the network connects the computer to the server. the server answers the request of the browser. the student studies the lesson at home and the teacher checks the homework. artificial intelligence learns from data. artificial intelligence reads many texts and predicts the next word. the model predicts the word with the highest probability. the phone suggests the next word while the student writes a message. the phone learns the words you use most often. the keyboard shows three words above the letters. the cat sleeps on the computer and the computer is warm. in the morning the student takes the train and reads a book on the train. the book is about a machine that learns to write. the machine writes a story and the story is about a robot. the robot looks for a friend and finds a cat. the cat looks at the robot and the robot looks at the cat.`};
+const TFX=['The weather today is ','My favorite food is ','In the future, computers will ','The best way to learn is ','Yesterday I went to the ','She opened the door and ','Artificial intelligence can ','The teacher said that '];
+const PICK='Tocca una parola suggerita: viene aggiunta al testo';
+/* Livelli: tk = [id, testo, obbligatorio?] */
+const L=[
+ {id:'trie',eng:'trie',lang:'it',n:'Prefisso',d:'Cerca le parole che iniziano con le tue lettere. Vince la più frequente.',
+  tk:[['type','Scrivi le prime 2 o 3 lettere di una parola (oppure «Dammi un esempio»)'],['pick',PICK]]},
+ {id:'ng',eng:'ng',lang:'it',n:'N-grammi',d:'Guarda le ultime 2 parole. Sceglie quella che le ha seguite più spesso.',gl:'Aggiungi 8 parole al testo',
+  tk:[['type','Scrivi 2 parole e uno spazio (oppure «Dammi un esempio»)'],['pick',PICK],['gen','Premi «Aggiungi 8 parole al testo»: il motore ne sceglie una dopo l\'altra']]},
+ {id:'nn',eng:'nn',lang:'it',n:'Rete neurale',d:'Impara da sola, con numeri chiamati pesi. Durante l\'allenamento l\'errore scende.',
+  tk:[['train','Premi «Allena la rete» e aspetta il ✓',1],['type','Scrivi 2 parole e uno spazio (oppure «Dammi un esempio»)'],['pick',PICK]]},
+ {id:'tf',eng:'tf',lang:'it',n:'Transformer',d:'Modello vero: guarda tutta la frase con l\'attenzione. Scrive bene in inglese.',
+  tk:[['load','Premi «Scarica il modello» (circa 90 MB, serve internet)',1],['type','Scrivi una frase in inglese (oppure «Dammi un esempio»)'],['pick',PICK]]},
+ {id:'cre',eng:'ng',lang:'it',n:'Creatività',d:'Stessa frase di partenza, risultati diversi.',gl:'Genera 8 parole da qui',
+  tk:[['low','Sposta Creatività tutta a sinistra (prudente)'],['g1','Premi «Genera 8 parole da qui»: il risultato va nella lista'],['high','Sposta Creatività tutta a destra (fantasiosa)'],['g2','Premi di nuovo «Genera 8 parole da qui» e confronta'],['k','Muovi «Idee»: cambia il numero di barre']]},
+ {id:'all',eng:'all',lang:'en',n:'Confronto',d:'Stesso testo, quattro motori (qui tutto in inglese).',
+  tk:[['type','Scrivi una frase in inglese (oppure «Dammi un esempio»)'],['pick','Tocca un suggerimento in 3 motori diversi']]}
+];
+const $=s=>document.querySelector(s);
+const tokenize=s=>s.toLowerCase().replace(/’/g,"'").match(/\p{L}+'?/gu)||[];
+const rnd=a=>a[Math.floor(Math.random()*a.length)];
+const add=(m,k,x)=>{(m[k]??={})[x]=(m[k][x]||0)+1};
+let step=0,passed=0,done=new Set(),picks=new Set(),lg=[],tf=null,rid=0,M,MD={};
+try{passed=Math.min(L.length,+localStorage.getItem('cw-passed')||0)}catch(e){}
+const save=()=>{try{localStorage.setItem('cw-passed',passed)}catch(e){}};
+
+function mk(text){
+ const S=text.split(/[.!?]+/).map(tokenize).filter(s=>s.length>1),w=S.flat();
+ const m={S,vocab:[...new Set(w)],idx:{},trie:{c:{},n:0},uni:{},ng1:{},ng2:{}};
+ m.vocab.forEach((x,i)=>m.idx[x]=i);
+ S.forEach(s=>s.forEach((x,i)=>{
+  let n=m.trie;for(const ch of x)n=n.c[ch]??={c:{},n:0};n.n++;
+  m.uni[x]=(m.uni[x]||0)+1;
+  if(i>0)add(m.ng1,s[i-1],x);
+  if(i>1)add(m.ng2,s[i-2]+' '+s[i-1],x);
+ }));
+ initNN(m);return m;
+}
+function getM(lang){return MD[lang]??=mk(lang=='it'?$('#corp').value:CORP.en);}
+function triePre(pre){
+ let n=M.trie;for(const ch of pre){n=n.c[ch];if(!n)return[];}
+ const out=[];(function dfs(n,s){if(n.n)out.push([s,n.n]);for(const k in n.c)dfs(n.c[k],s+k)})(n,pre);
+ return out;
+}
+/* Rete neurale: media di 2 embedding -> softmax */
+function initNN(m){
+ const V=m.vocab.length,D=m.D=12,r=()=>(Math.random()-.5)*.4;
+ m.E=Array.from({length:V},()=>Array.from({length:D},r));
+ m.W=Array.from({length:D},()=>Array.from({length:V},r));
+ m.b=new Array(V).fill(0);m.ep=0;m.run=0;m.trained=false;
+}
+function fwd(m,ids){
+ const D=m.D,V=m.vocab.length,h=new Float64Array(D),z=new Float64Array(V);
+ ids.forEach(i=>{for(let d=0;d<D;d++)h[d]+=m.E[i][d]/ids.length});
+ let mx=-1e9;
+ for(let j=0;j<V;j++){let s=m.b[j];for(let d=0;d<D;d++)s+=h[d]*m.W[d][j];z[j]=s;if(s>mx)mx=s;}
+ let t=0;for(let j=0;j<V;j++){z[j]=Math.exp(z[j]-mx);t+=z[j];}
+ for(let j=0;j<V;j++)z[j]/=t;
+ return{h,p:z};
+}
+function epoch(m,lr=.3){
+ const V=m.vocab.length,D=m.D;let e=0,n=0;
+ for(const s of m.S)for(let i=1;i<s.length;i++){
+  const ids=s.slice(Math.max(0,i-2),i).map(x=>m.idx[x]),t=m.idx[s[i]];
+  const{h,p}=fwd(m,ids);e-=Math.log(p[t]+1e-12);n++;p[t]-=1;
+  const gh=new Array(D).fill(0);
+  for(let d=0;d<D;d++){let a=0;for(let j=0;j<V;j++){a+=p[j]*m.W[d][j];m.W[d][j]-=lr*h[d]*p[j];}gh[d]=a;}
+  for(let j=0;j<V;j++)m.b[j]-=lr*p[j];
+  ids.forEach(k=>{for(let d=0;d<D;d++)m.E[k][d]-=lr*gh[d]/ids.length});
+ }
+ return e/n;
+}
+function trainNow(m){for(let i=0;i<300;i++)epoch(m);m.trained=true;}
+function train(){
+ const m=M;if(m.run)return;
+ initNN(m);m.run=1;
+ const go=()=>{
+  let e;for(let i=0;i<10;i++)e=epoch(m);m.ep+=10;
+  $('#st').textContent=`Allenamento ${m.ep}/300 · errore ${e.toFixed(2)}`;
+  if(m.ep<300)requestAnimationFrame(go);
+  else{m.run=0;m.trained=true;$('#st').textContent+=' ✓ finito';mark('train');}
+  draw();refresh();
+ };
+ go();
+}
+/* Transformer vero via Transformers.js */
+async function loadTF(){
+ if(tf)return tf;
+ try{
+  $('#st').textContent='Scarico il modello…';
+  const T=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.0.2');
+  const N='Xenova/distilgpt2',cb=p=>{if(p.status==='progress')$('#st').textContent=`Scarico ${(p.file||'').split('/').pop()} ${Math.round(p.progress)}%`};
+  tf={tok:await T.AutoTokenizer.from_pretrained(N,{progress_callback:cb}),
+      m:await T.AutoModelForCausalLM.from_pretrained(N,{dtype:'q8',progress_callback:cb})};
+  $('#st').textContent='Modello pronto ✓';
+ }catch(e){$('#st').textContent='Errore: serve internet per scaricare il modello. Riprova.';}
+ return tf;
+}
+/* Motori: restituiscono {l:[[parola,punteggio,raw?]], n:nota} */
+const filt=(o,pre)=>Object.entries(o).filter(([w])=>w.startsWith(pre));
+const E={
+ trie:async(c,pre)=>({l:triePre(pre),n:pre?'':'Scrivi qualche lettera.'}),
+ ng:async(c,pre)=>{
+  const a=c.slice(-2);
+  const lv=[[a.length==2&&M.ng2[a.join(' ')],'trigramma (2 parole)'],[a.length&&M.ng1[a[a.length-1]],'bigramma (1 parola)'],[M.uni,'parole più frequenti']];
+  for(const[o,n]of lv){if(!o)continue;const l=filt(o,pre);if(l.length)return{l,n:'Uso: '+n};}
+  return{l:[],n:''};
+ },
+ nn:async(c,pre)=>{
+  const ids=c.slice(-2).filter(w=>Object.hasOwn(M.idx,w)).map(w=>M.idx[w]),{p}=fwd(M,ids);
+  return{l:M.vocab.map((w,i)=>[w,p[i]]).filter(([w])=>w.startsWith(pre)),n:M.trained?'':'Non ancora allenata.'};
+ },
+ tf:async(c,pre,text)=>{
+  if(!tf)return{l:[],n:'Modello non scaricato.'};
+  const base=text.slice(0,text.length-pre.length).trimEnd();
+  if(!base)return{l:[],n:'Scrivi qualche parola in inglese.'};
+  const{logits}=await tf.m(tf.tok(base)),[,Sq,Vv]=logits.dims,z=logits.data.subarray((Sq-1)*Vv,Sq*Vv);
+  let mx=-1e9;for(const v of z)if(v>mx)mx=v;
+  let t=0;for(const v of z)t+=Math.exp(v-mx);
+  const top=Array.from(z.keys()).sort((a,b)=>z[b]-z[a]).slice(0,300);
+  const l=top.map(i=>{const raw=tf.tok.decode([i]);return[raw.trim(),Math.exp(z[i]-mx)/t,raw]})
+   .filter(([w])=>/^\p{L}/u.test(w)&&w.toLowerCase().startsWith(pre));
+  return{l,n:'I pezzi sono "token": a volte mezza parola.'};
+ }
+};
+async function sug(k,text){
+ const m=text.match(/\p{L}+$/u),pre=m?m[0].toLowerCase():'',c=tokenize(text.slice(0,text.length-pre.length));
+ const r=await E[k](c,pre,text),T=+$('#T').value,K=+$('#K').value;
+ let l=r.l.sort((a,b)=>b[1]-a[1]).slice(0,K).map(([w,s,raw])=>[w,Math.pow(s,1/T),raw]);
+ const t=l.reduce((a,x)=>a+x[1],0)||1;
+ return{pre,n:r.n,l:l.map(([w,s,raw])=>({w,p:s/t,raw}))};
+}
+function ins(text,pre,it){
+ let b=text.slice(0,text.length-pre.length),s;
+ if(it.raw!==undefined){s=it.raw;if(pre)s=s.trim()+' ';else if(/\s$/.test(b))s=s.trimStart();}
+ else{if(b&&!/[\s']$/.test(b))b+=' ';s=it.w+(it.w.endsWith("'")?'':' ');}
+ return b+s;
+}
+/* Esempi vari: presi dal testo di addestramento, con almeno 2 continuazioni possibili */
+function example(){
+ const l=L[step],cur=$('#txt').value;let x,i=0;
+ do{
+  if(l.id=='trie'){
+   const ws=M.vocab.filter(w=>/^\p{L}{3,}$/u.test(w));
+   x=rnd(ws).slice(0,2+(i%2));if(triePre(x).length<3)x='';
+  }else if(l.id=='tf')x=rnd(TFX);
+  else{const ks=Object.keys(M.ng2).filter(k=>Object.keys(M.ng2[k]).length>=2);x=rnd(ks.length?ks:Object.keys(M.ng2))+' ';}
+ }while((!x||x==cur)&&++i<60);
+ return x||'pr';
+}
+/* Gioco */
+const lab=T=>T<=.5?'prudente':T>=1.5?'fantasiosa':'equilibrata';
+const lockTask=()=>L[step].tk.find(t=>t[2]&&!done.has(t[0]));
+const firstTask=()=>L[step].tk.find(t=>!done.has(t[0]));
+function mark(id){
+ const l=L[step];
+ if(done.has(id)||!l.tk.some(t=>t[0]==id))return;
+ done.add(id);
+ if(l.tk.every(t=>done.has(t[0]))&&step===passed){passed++;save();}
+ draw();nav();refresh();
+}
+function nav(){
+ const n=$('#lv');n.innerHTML='';
+ L.forEach((l,i)=>{
+  const b=document.createElement('button');
+  b.textContent=(i<passed?'⭐':i>passed?'🔒':'')+(i+1);
+  b.disabled=i>passed;b.className=i==step?'on':'';b.title=l.n;
+  b.setAttribute('aria-label',`Livello ${i+1}: ${l.n}${i<passed?', superato':i>passed?', bloccato':''}`);
+  b.onclick=()=>go(i);n.append(b);
+ });
+}
+function draw(){
+ const l=L[step],f=firstTask(),lk=lockTask(),fid=f?f[0]:'',ol=$('#tk');ol.innerHTML='';
+ l.tk.forEach(t=>{
+  const li=document.createElement('li'),ok=done.has(t[0]);
+  li.className=ok?'done':t===f?'now':'';
+  li.textContent=(ok?'✅ ':t===f?'👉 ':'⬜ ')+t[1]+(l.id=='all'&&t[0]=='pick'?` (${picks.size}/3)`:'');
+  if(t[2]&&!ok){const s=document.createElement('span');s.className='tag';s.textContent='Obbligatorio';li.append(s);}
+  ol.append(li);
+ });
+ const all=l.tk.every(t=>done.has(t[0])),bn=$('#bn');
+ bn.hidden=!all;bn.textContent=step==L.length-1?'🏆 Hai completato tutti i livelli!':'⭐ Livello superato! Vai al successivo.';
+ $('#tr').hidden=l.id!='nn';$('#tr').disabled=!!M.run;
+ $('#tr').textContent=M.trained?'Riallena la rete':'Allena la rete';
+ $('#tr').classList.toggle('must',fid=='train');
+ $('#ld').hidden=!(l.id=='tf'||(l.id=='all'&&!tf));
+ $('#ld').classList.toggle('must',fid=='load');
+ $('#gn').hidden=!l.gl;$('#gn').textContent=l.gl||'';
+ $('#gn').classList.toggle('must',['gen','g1','g2'].includes(fid));
+ $('#ex').disabled=!!lk;$('#txt').disabled=!!lk;
+ $('#txt').classList.toggle('must',fid=='type'&&!lk);
+ $('#lb').textContent=l.id=='cre'?'Frase di partenza (puoi cambiarla)':'Scrivi qui';
+ $('#lk').textContent=lk?'🔒 Per scrivere, prima completa il passo obbligatorio qui sopra.':'';
+ $('#sl').hidden=$('#rs2').hidden=l.id!='cre';
+ $('#tv').textContent=`${$('#T').value} (${lab(+$('#T').value)})`;$('#kv').textContent=$('#K').value;
+ $('#lg').innerHTML='';
+ lg.forEach(([T,x])=>{const li=document.createElement('li');li.textContent=`Creatività ${T} (${lab(T)}): ${x}`;$('#lg').append(li);});
+ const nx=$('#nx');
+ nx.hidden=step==L.length-1;nx.disabled=step>=passed;
+ nx.textContent=step>=passed?'🔒 Livello successivo':'Livello successivo →';
+ nx.classList.toggle('must',step<passed&&step<L.length-1);
+ $('#pv').disabled=step==0;
+}
+function row(it,pre,text,k){
+ const b=document.createElement('button'),pc=Math.round(it.p*100);
+ b.className='row';b.innerHTML='<span class="w"></span><span class="bar"><i style="width:'+pc+'%"></i></span><b>'+pc+'%</b>';
+ b.firstChild.textContent=it.w;
+ b.onclick=()=>{
+  $('#txt').value=ins(text,pre,it);$('#txt').focus();
+  if(L[step].id=='all'){picks.add(k);if(picks.size>=3)mark('pick');else draw();}else mark('pick');
+  refresh();
+ };
+ return b;
+}
+async function refresh(){
+ const id=++rid,l=L[step],text=$('#txt').value,keys=l.eng==='all'?['trie','ng','nn','tf']:[l.eng],out=$('#out');
+ if(lockTask()){out.innerHTML='';$('#nt').textContent='';return;}
+ const res=await Promise.all(keys.map(k=>sug(k,text)));
+ if(id!==rid)return;
+ const r0=res[0],ok={trie:r0.pre.length>=2&&r0.l.length>0,
+  ng:/\s$/.test(text)&&tokenize(text).length>1&&r0.l.length>0,
+  nn:M.trained&&/\s$/.test(text)&&tokenize(text).length>1&&r0.l.length>0,
+  tf:!!tf&&text.trim().length>2&&r0.l.length>0,
+  all:text.trim().length>2,cre:false}[l.id];
+ if(ok)mark('type');
+ out.innerHTML='';
+ if(keys.length==1){
+  $('#nt').textContent=r0.n||'';out.className='';
+  r0.l.forEach(it=>out.append(row(it,r0.pre,text,keys[0])));
+ }else{
+  $('#nt').textContent='';out.className='grid';
+  res.forEach((r,i)=>{
+   const c=document.createElement('div'),h=document.createElement('b');c.className='col';
+   h.textContent=L[i].n;c.append(h);
+   if(!r.l.length){const p=document.createElement('small');p.textContent=r.n||'—';c.append(p);}
+   r.l.slice(0,3).forEach(it=>c.append(row(it,r.pre,text,keys[i])));
+   out.append(c);
+  });
+ }
+}
+async function gen(){
+ const l=L[step],cre=l.id=='cre';let t=$('#txt').value;
+ $('#gn').disabled=true;
+ for(let i=0;i<8;i++){
+  const r=await sug(l.eng,t);if(!r.l.length)break;
+  let x=Math.random(),it=r.l[r.l.length-1];
+  for(const o of r.l){if((x-=o.p)<=0){it=o;break;}}
+  t=ins(t,r.pre,it);
+ }
+ $('#gn').disabled=false;
+ if(cre){const T=+$('#T').value;lg.unshift([T,t.trim()]);if(T<=.4)mark('g1');if(T>=1.6)mark('g2');}
+ else{$('#txt').value=t;mark('gen');}
+ draw();refresh();
+}
+function go(i){
+ step=i;const l=L[i];picks=new Set();M=getM(l.lang);
+ if(l.id=='all'&&!M.trained)trainNow(M);
+ done=new Set(i<passed?l.tk.map(t=>t[0]).filter(x=>x!='train'&&x!='load'):[]);
+ if(M.trained)done.add('train');if(tf)done.add('load');
+ $('#t').textContent=`Livello ${i+1} · ${l.n}`;$('#d').textContent=l.d;$('#st').textContent='';
+ if(l.id!='cre'){$('#T').value=1;$('#K').value=5;}else lg=[];
+ $('#txt').value=l.id=='cre'?example():'';
+ draw();nav();refresh();
+}
+$('#nx').onclick=()=>go(step+1);$('#pv').onclick=()=>go(step-1);
+$('#ex').onclick=()=>{$('#txt').value=example();$('#txt').focus();refresh();};
+$('#tr').onclick=train;
+$('#ld').onclick=async()=>{$('#ld').disabled=true;await loadTF();$('#ld').disabled=false;if(tf)mark('load');draw();refresh();};
+$('#gn').onclick=gen;
+$('#txt').oninput=refresh;
+$('#T').oninput=()=>{const T=+$('#T').value;if(T<=.4)mark('low');if(T>=1.6)mark('high');draw();refresh();};
+$('#K').oninput=()=>{mark('k');draw();refresh();};
+$('#rb').onclick=()=>{MD={};go(step);};
+$('#ua').onclick=()=>{passed=L.length;save();draw();nav();};
+$('#rs').onclick=()=>{passed=0;save();go(0);};
+let fs=20;const setFs=d=>{fs=Math.max(16,Math.min(32,fs+d));document.documentElement.style.setProperty('--fs',fs+'px')};
+$('#fm').onclick=()=>setFs(-2);$('#fp').onclick=()=>setFs(2);
+const root=document.documentElement;
+root.dataset.theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+$('#th').onclick=()=>{root.dataset.theme=root.dataset.theme=='dark'?'light':'dark'};
+$('#corp').value=CORP.it;go(Math.min(passed,L.length-1));
+</script>
+</body>
+</html>
